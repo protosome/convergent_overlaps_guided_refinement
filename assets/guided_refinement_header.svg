@@ -1,0 +1,158 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<svg xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" xmlns="http://www.w3.org/2000/svg" xmlns:svg="http://www.w3.org/2000/svg" width="1800" height="650" viewBox="0 0 1800 650" role="img" aria-labelledby="title desc" version="1.1" id="svg65" sodipodi:docname="guided_refinement_header.svg" inkscape:version="1.4.4 (dcaf3e7, 2026-05-05)">
+  <sodipodi:namedview id="namedview65" pagecolor="#ffffff" bordercolor="#999999" borderopacity="1" inkscape:showpageshadow="2" inkscape:pageopacity="0" inkscape:pagecheckerboard="0" inkscape:deskcolor="#d1d1d1" inkscape:zoom="0.69767869" inkscape:cx="1036.2937" inkscape:cy="142.61579" inkscape:window-width="1920" inkscape:window-height="1009" inkscape:window-x="-8" inkscape:window-y="-8" inkscape:window-maximized="1" inkscape:current-layer="svg65"/>
+  <title id="title">Guided refinement — Convergent overlapping gene design</title>
+  <desc id="desc">Two amino-acid targets are encoded into shared DNA by a length- and identity-conditioned transformer with three recurrent passes. Joint decoding enforces coding constraints. An iterative search proposes and scores both translations with sequence and structural proxies, returning the best retained design and scored candidates.</desc>
+  <defs id="defs3">
+    <marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0L9 4.5L0 9Z" fill="#71818b" id="path1"/>
+    </marker>
+    <marker id="blueArrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0L10 5L0 10Z" fill="#315d7b" id="path2"/>
+    </marker>
+    <marker id="copperArrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0L10 5L0 10Z" fill="#a76b3e" id="path3"/>
+    </marker>
+    <style id="style3">
+      text{font-family:'DejaVu Sans',Arial,sans-serif;fill:#243744}
+      .title{font-family:Georgia,'DejaVu Serif',serif;font-weight:700;font-size:52px;letter-spacing:-1.4px;fill:#172e40}
+      .sub{font-size:23px;fill:#53636c}
+      .section{font-size:13px;font-weight:700;letter-spacing:2.1px;fill:#63747e}
+      .head{font-size:21px;font-weight:700;fill:#203847}
+      .detail{font-size:15px;fill:#4c606b}
+      .tiny{font-size:13px;fill:#5d707a}
+      .mono{font-family:'DejaVu Sans Mono',monospace;font-size:17px;font-weight:600}
+      .blue{fill:#315d7b}.copper{fill:#a76b3e}
+      .line{stroke:#71818b;stroke-width:1.7;fill:none;marker-end:url(#arrow)}
+    </style>
+  </defs>
+  <rect width="1800" height="650" rx="0" fill="#f8f8f5" id="rect3"/>
+  <!-- Editorial title and scientific premise -->
+  <text x="54" y="89" class="title" id="text3" style="font-size:58px;letter-spacing:-1.5px">Guided refinement</text>
+  <text x="57" y="140" class="title" id="text4" style="font-family:DejaVu Sans,Arial,sans-serif;font-size:30px;font-weight:600;letter-spacing:-0.5px">Convergent overlapping gene design</text>
+  <text x="57" y="187" class="sub" id="text5">Design a shared DNA sequence for two protein targets.</text>
+  <text x="57" y="220" class="sub" id="text6">Preserve sequence and predicted structural properties.</text>
+  <!-- Opposing strands: aligned example, not a literal full overlap -->
+  <g transform="translate(1010 34)" id="g29">
+    <rect x="270" y="36" width="230" height="112" fill="#e8ebe7" id="rect6"/>
+    <path d="M270 28V17H500V28" fill="none" stroke="#71818b" stroke-width="1.5" id="path6"/>
+    <text x="385" y="10" text-anchor="middle" font-size="17" font-weight="600" id="text7">301–312 nt overlap</text>
+    <line x1="25" y1="72" x2="736" y2="72" stroke="#8b989f" stroke-width="1.5" id="line7"/>
+    <line x1="25" y1="119" x2="736" y2="119" stroke="#8b989f" stroke-width="1.5" id="line8"/>
+    <path d="M48 55H479L500 72L479 89H48Z" fill="#315d7b" id="path8"/>
+    <path d="M716 102H291L270 119L291 136H716Z" fill="#a76b3e" id="path9"/>
+    <text x="247" y="78" font-size="17" text-anchor="middle" style="fill:white;font-weight:600" id="text9">Protein A</text>
+    <text x="533" y="125" font-size="17" text-anchor="middle" style="fill:white;font-weight:600" id="text10">Protein B</text>
+    <text x="5" y="78" font-size="16" id="text11">5′</text>
+    <text x="745" y="78" font-size="16" id="text12">3′</text>
+    <text x="5" y="125" font-size="16" id="text13">3′</text>
+    <text x="745" y="125" font-size="16" id="text14">5′</text>
+    <text x="385" y="99" text-anchor="middle" class="tiny" id="text15">shared DNA</text>
+    <path d="M270 149L218 166M500 149L548 166" stroke="#9da8ae" stroke-dasharray="4 4" fill="none" id="path15"/>
+    <g transform="translate(218 170)" id="g28">
+      <rect width="110" height="29" fill="#e3ebf0" stroke="#b6c7d1" id="rect15"/>
+      <rect x="110" width="110" height="29" fill="#e3ebf0" stroke="#b6c7d1" id="rect16"/>
+      <rect x="220" width="110" height="29" fill="#e3ebf0" stroke="#b6c7d1" id="rect17"/>
+      <rect y="34" width="110" height="29" fill="#f0e5d9" stroke="#d8bda5" id="rect18"/>
+      <rect x="110" y="34" width="110" height="29" fill="#f0e5d9" stroke="#d8bda5" id="rect19"/>
+      <rect x="220" y="34" width="110" height="29" fill="#f0e5d9" stroke="#d8bda5" id="rect20"/>
+      <g text-anchor="middle" class="mono" id="g25">
+        <text x="55" y="21" id="text20">G A A</text>
+        <text x="165" y="21" id="text21">G C T</text>
+        <text x="275" y="21" id="text22">T T C</text>
+        <text x="55" y="55" id="text23">C T T</text>
+        <text x="165" y="55" id="text24">C G A</text>
+        <text x="275" y="55" id="text25">A A G</text>
+      </g>
+      <text x="-14" y="20" text-anchor="end" class="tiny" id="text26">5′ → 3′</text>
+      <text x="-14" y="55" text-anchor="end" class="tiny" id="text27">3′ ← 5′</text>
+      <text x="165" y="82" text-anchor="middle" class="tiny" id="text28">Illustrative aligned codons</text>
+    </g>
+  </g>
+  <line x1="55" y1="300" x2="1745" y2="300" stroke="#cbd2d2" id="line29"/>
+  <text x="55" y="329" class="section" id="text29">GUIDED DESIGN WORKFLOW</text>
+  <!-- Stage 1: inputs -->
+  <g transform="translate(55 350)" id="g35">
+    <text class="section" x="0" y="0" id="text30">01  INPUT</text>
+    <text class="head" x="0" y="31" id="text31">Protein targets</text>
+    <g transform="translate(0 47)" id="g33">
+      <rect width="244" height="31" rx="3" fill="#e3ebf0" id="rect31"/>
+      <rect y="38" width="244" height="31" rx="3" fill="#f0e5d9" id="rect32"/>
+      <text class="mono blue" x="12" y="21" id="text32">A  M K L E V …</text>
+      <text class="mono copper" x="12" y="59" id="text33">B  M T F A R …</text>
+    </g>
+    <text class="detail" x="0" y="141" id="text34">Choose overlap length</text>
+    <text class="detail" x="0" y="164" id="text35">and identity target.</text>
+  </g>
+  <path class="line" d="M312 432H353" id="path35"/>
+  <!-- Stage 2 -->
+  <g transform="translate(369 350)" id="g44">
+    <text class="section" x="0" y="0" id="text36">02  PROPOSE</text>
+    <text class="head" x="0" y="31" id="text37">Looped transformer</text>
+    <g transform="translate(0 54)" id="g42">
+      <rect width="76" height="43" rx="3" fill="#e3ebf0" stroke="#9fb6c4" id="rect37"/>
+      <rect x="91" width="76" height="43" rx="3" fill="#e3ebf0" stroke="#9fb6c4" id="rect38"/>
+      <rect x="182" width="76" height="43" rx="3" fill="#e3ebf0" stroke="#9fb6c4" id="rect39"/>
+      <g font-size="14" text-anchor="middle" id="g41">
+        <text x="38" y="27" id="text39">Pass 1</text>
+        <text x="129" y="27" id="text40">Pass 2</text>
+        <text x="220" y="27" id="text41">Pass 3</text>
+      </g>
+      <path class="line" d="M77 22H90M168 22H181" id="path41"/>
+      <path d="M38 44V58H220V44" fill="none" stroke="#8b9da8" stroke-width="1.2" id="path42"/>
+      <text class="tiny" x="129" y="76" text-anchor="middle" id="text42">Shared weights</text>
+    </g>
+    <text class="detail" x="0" y="153" id="text43">Refine base probabilities</text>
+    <text class="detail" x="0" y="176" id="text44">over three recurrent passes.</text>
+  </g>
+  <path class="line" d="M640 432H681" id="path44"/>
+  <!-- Stage 3 -->
+  <g transform="translate(697 350)" id="g50">
+    <text class="section" x="0" y="0" id="text45">03  DECODE</text>
+    <text class="head" x="0" y="31" id="text46">Joint coding constraints</text>
+    <g transform="translate(0 51)" id="g48">
+      <rect width="266" height="62" rx="3" fill="#eef0ed" stroke="#c5cdca" id="rect46"/>
+      <text x="12" y="23" class="mono blue" id="text47">5′ … GAAGCT … 3′</text>
+      <text x="12" y="47" class="mono copper" id="text48">3′ … CTTCGA … 5′</text>
+    </g>
+    <text class="detail" x="0" y="141" id="text49">Viterbi decoding in both frames:</text>
+    <text class="detail" x="0" y="164" id="text50">no internal stops; terminal stops.</text>
+  </g>
+  <path class="line" d="M975 432H1013" id="path50"/>
+  <!-- Stage 4: full search -->
+  <g transform="translate(1029 350)" id="g58">
+    <text class="section" x="0" y="0" id="text51">04  SEARCH &amp; SCORE</text>
+    <text class="head" x="0" y="31" id="text52">Multi-objective search</text>
+    <g transform="translate(0 48)" id="g57">
+      <rect width="313" height="36" rx="3" fill="#e3ebf0" id="rect52"/>
+      <text font-size="15" x="12" y="23" id="text53">Model proposals + local DNA edits</text>
+      <path class="line" d="M143 37V49" id="path53"/>
+      <rect y="50" width="313" height="36" rx="3" fill="#edf0ec" id="rect53"/>
+      <text font-size="15" x="12" y="73" id="text54">Translate both strands; validate</text>
+      <path class="line" d="M143 87V99" id="path54"/>
+      <rect y="100" width="313" height="55" rx="3" fill="#f0e5d9" id="rect54"/>
+      <text font-size="15px" x="12" y="121" id="text55">Identity, BLOSUM62,</text>
+      <text font-size="15px" x="12" y="143" id="text56">S4PRED, ESM-2 contacts</text>
+      <path d="M314 127H331V18H315" class="line" id="path56"/>
+      <text class="tiny" x="0" y="176" id="text57">Retain high-scoring paths; iterate.</text>
+    </g>
+  </g>
+  <path class="line" d="M1374 432H1415" id="path58"/>
+  <!-- Stage 5 -->
+  <g transform="translate(1431 350)" id="g63">
+    <text class="section" x="0" y="0" id="text58">05  OUTPUT</text>
+    <text class="head" x="0" y="31" id="text59">Selected design</text>
+    <g transform="translate(0 49)" id="g60">
+      <path d="M0 6H298" stroke="#315d7b" stroke-width="2" marker-end="url(#blueArrow)" id="path59"/>
+      <rect x="0" y="17" width="298" height="37" rx="3" fill="#e5eae6" stroke="#bcc8c2" id="rect59"/>
+      <text x="149" y="41" text-anchor="middle" class="mono" id="text60">… G A A G C T …</text>
+      <path d="M298 65H0" stroke="#a76b3e" stroke-width="2" marker-end="url(#copperArrow)" id="path60"/>
+    </g>
+    <text class="detail" x="0" y="141" id="text61">Shared DNA + two translations</text>
+    <text class="detail" x="0" y="164" id="text62">Scored candidate workbooks</text>
+    <text class="detail" x="0" y="187" id="text63">Resolved run configuration</text>
+  </g>
+  <line x1="55" y1="593" x2="1745" y2="593" stroke="#cbd2d2" id="line63"/>
+  <text x="55" y="622" class="tiny" id="text64">190,227 trainable proposal-model parameters; one checkpoint for 301-312 nt; optional ESM-gradient ranking and stall escape</text>
+  <text x="1745" y="622" text-anchor="end" class="tiny" id="text65">Structural scores are computational proxies, not functional validation.</text>
+</svg>

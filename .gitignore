@@ -1,0 +1,21 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+results/.matplotlib/
+results/design/
+results/training/
+results/training_smoke/
+manuscript/*.aux
+manuscript/*.log
+manuscript/*.out
+
+artifacts/
+
+# Keep the release checkpoint and structural predictor weights in the repository.
+!data/checkpoints/guided/model_epoch_1.pth
+!data/predictors/**/*.pt
+
+# fair-esm downloads this model into the local cache on first use.
+/data/predictors/torch/hub/checkpoints/esm2_t12_35M_UR50D.pt
+

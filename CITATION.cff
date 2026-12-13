@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "Please cite the manuscript accompanying this local command-line model and design code."
+type: software
+title: "CLI and model code for convergent overlapping gene design"
+authors:
+  - family-names: Morgan
+    given-names: Jason K.
+version: 0.1.0-draft
+date-released: 2026-12-04
+abstract: "Shared-model command-line design source for convergent overlapping gene design."
