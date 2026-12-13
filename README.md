@@ -1,4 +1,4 @@
-![Convergent overlapping gene design header](assets/guided_refinement_header.svg)
+![Convergent overlapping gene design header](assets/convergent_overlap_transformer.gif)
 
 # Convergent overlapping gene design
 
