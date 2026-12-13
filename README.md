@@ -93,6 +93,64 @@ are bundled; the main ESM2 model (about 128 MiB) is excluded from Git and downlo
 on first use. Later runs reuse the cache. See the
 [`predictor asset instructions`](data/predictors/README.md) for paths and cache settings.
 
+### Live terminal dashboard
+
+Full searches show a startup checklist and a live dashboard in supported
+interactive terminals. At 100 columns or wider, sequence scores and trends sit
+side by side. The radar appears at 80×24 or larger. A compact view fits 60×16.
+The display adapts as you resize the terminal.
+
+![Live dashboard at 112 columns by 30 rows, with synthetic scores](assets/cli_dashboard.svg)
+
+The preview above uses synthetic scores. Try the real renderer without loading
+models or running a design search. Its viewport is 112 columns by 30 rows.
+
+```bash
+python scripts/preview_cli.py
+# Static preview suitable for a pipe or a small terminal.
+python scripts/preview_cli.py --plain
+# See the two-column layout.
+python scripts/preview_cli.py --wide
+# Match a particular terminal size.
+python scripts/preview_cli.py --columns 112 --rows 30
+# Preview the completion summary with synthetic scores and timings.
+python scripts/preview_cli.py --finished
+```
+
+Use `--display-mode plain` for ordinary logs, `--display-mode tui` for the compact
+view, or `--display-mode radar` for the radar. Radar folds into the compact layout
+below 80×24. Redirected output, terminals below 60×16, and terminals with an unset
+or `dumb` TERM use plain logs, including when a live mode is explicitly selected.
+Prediction, setup, and check-only commands continue to print their existing output.
+
+Both dashboard layouts and the completion summary show SS, ESM, and alignment
+percentages for each sequence. The default trends are `Combined`, `SS_avg`, and
+`ESM_avg`. Use `--plot-metric` to change the list or order. Each sparkline scales
+to its own recent range. Small terminals show the first trends and a count of
+the hidden ones.
+
+The progress bar and ETA cover the current row at the current length. The ETA
+estimates time to use the remaining window budget. A row may finish earlier.
+For multiple rows or lengths, **Batch** shows the current position across all
+selected combinations. **Activity** shows the current stage, its duration, and
+time since the last message. Repeated messages share a counter.
+
+When keyboard controls are available, use **V** to toggle the radar and **L**
+to expand the log or return to the dashboard. **↑** and **↓** scroll through
+recent messages while the run continues. **End** resumes live updates.
+
+Set `NO_COLOR=1` for monochrome output. ASCII-only output encodings use plain
+characters for the tracks and sparklines. The dashboard restores the terminal
+screen on completion or interruption and leaves a score table for both sequences.
+The final run summary groups the results directory, archive, and diagnostic files.
+Completion cards use the dashboard colors and tight borders, with separate
+sections for sequence scores and saved files.
+[See the completion preview](assets/cli_completion.svg).
+With `--profile`, it shows the six slowest stages and saves all stage timings and
+call counts in `profile.json` inside the results directory and archive. Nested
+stage times overlap and cannot be added to obtain elapsed time. Timing bars
+scale to the slowest stage.
+
 ### Try model-only prediction on CPU
 
 This small run makes at most two model calls for the first pair, using the bundled
@@ -357,9 +415,9 @@ original target and from `--overlap-identity-target`.
 | `--reset-caches-per-row` | off | Clear internal model and predictor caches between full-search rows. |
 | `--profile` | off | Print stage timings and cache statistics; write a profiling report. |
 | `--debug-checkpoints` | off | Print model-loading and inference details. |
-| `--display-mode {plain,tui,radar}` | `plain` | Plain logs, live terminal dashboard, or a dual-window radar view. |
+| `--display-mode {auto,plain,tui,radar}` | `auto` | Automatically select radar or compact TUI for supported interactive terminals; use plain logs for pipes. Explicit modes remain available. |
 | `--display-style {plain,boxed}` | `boxed` | Layout style for the live dashboard. |
-| `--plot-metric LIST` | `Combined` | Comma-separated live metrics, such as `Combined,SS_avg,ESM_avg`. |
+| `--plot-metric LIST` | `Combined,SS_avg,ESM_avg` | Comma-separated trends in display order. |
 
 <details>
 <summary>Advanced options: ESM stall escape, checkpoint overrides, decoding, dropout, and setup</summary>

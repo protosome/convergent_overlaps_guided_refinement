@@ -110,13 +110,80 @@ below can differ from the launcher's package paths.
 | `--torch-threads N` | automatic | CPU Torch thread count. |
 | `--esm-autocast` / `--no-esm-autocast` | off | Enable fp16 autocast for ESM on CUDA. |
 | `--require-esm` / `--no-require-esm` | on | Fail early if ESM cannot be computed for an input row. |
-| `--profile` / `--no-profile` | off | Print stage-level timings and cache statistics. |
+| `--profile` / `--no-profile` | off | Show timing highlights and save full stage timings and call counts to `profile.json`. |
 | `--setup` / `--no-setup` | off | Install missing dependencies and download/extract S4PRED weights. |
 | `--setup-only` / `--no-setup-only` | off | Perform setup and exit. |
 | `--auto-setup` / `--no-auto-setup` | on | Automatically run setup when dependencies or S4PRED weights are missing. |
 | `--weights-url URL` | S4PRED upstream URL | Choose the S4PRED weight archive URL. |
 | `--force-weights-download` / `--no-force-weights-download` | off | Redownload S4PRED weights even if present. |
 | `--debug-checkpoints` / `--no-debug-checkpoints` | off | Print model-loading and inference details. |
-| `--display-mode {plain,tui,radar}` | `plain` | Plain logs, live terminal interface, or radar display. |
+| `--display-mode {auto,plain,tui,radar}` | `auto` | Radar at 80×24 or larger, compact TUI at 60×16 or larger, plain logs otherwise. Pipes always use plain logs. |
 | `--display-style {plain,boxed}` | `boxed` | Box style for live displays. |
-| `--plot-metric LIST` | `Combined` | Comma-separated live metrics, for example `Combined,SS_avg,ESM_avg`. |
+| `--plot-metric LIST` | `Combined,SS_avg,ESM_avg` | Comma-separated trends in display order. |
+
+
+### Live display behavior
+
+The default `--display-mode auto` applies to full design searches. It selects
+radar at 80×24 or larger and compact TUI at 60×16 or larger. Explicit `tui` keeps
+the compact view. Explicit `radar` folds into the compact view when space is
+limited. Layouts adapt during a run. Noninteractive output and unsupported
+terminals use plain logs even if a live mode is requested. Supported terminals
+have a TTY output stream and a nonempty `TERM` other than `dumb`.
+
+`--display-style boxed` encloses the static header, radar, and scores in one
+compact frame. The title and activity divider form its top and bottom borders
+without adding rows. `plain` removes the frame.
+
+At 100 columns or wider the score table sits beside the trends. Narrower
+terminals stack the tables. Both layouts show SS, ESM, and alignment percentages
+for both sequences. Trends follow the order in `--plot-metric`. Each sparkline
+scales to its own recent range. A count beside History indicates hidden trends.
+
+**Batch** counts the selected row and length combinations in processing order.
+Elapsed time, throughput, and ETA apply to the current combination. After three
+window completions, the estimate uses the last six intervals at most, excluding
+the initial warm-up. It assumes the entire window budget is used. The ETA clears
+when the current wait exceeds three typical intervals. The activity divider
+continues to show stage duration and time since the last message.
+
+The log wraps long messages, folds consecutive repeats and repeated pairs into
+counts, and refreshes secondary-structure progress in place. Keyboard shortcuts
+are available when input and output share a foreground POSIX terminal.
+
+| Key | Action |
+| --- | --- |
+| V | Switch between radar and compact layouts when both fit. |
+| L | Expand the most recent 200 log entries with repeats visible, or return to the dashboard. |
+| ↑ / ↓ | Browse a snapshot of the recent log while processing continues. |
+| End | Resume following live messages. |
+| Ctrl+C | Interrupt and restore the terminal. |
+
+`NO_COLOR` disables color when present, including an empty value. Output encodings
+that cannot represent the dashboard symbols use ASCII characters. Updates occur
+at most five times per second. The dashboard uses the alternate terminal screen,
+restores the cursor and original screen on exit, and prints a persistent score
+table for both sequences with a wrapped workbook path. A final run summary groups
+the results directory, ZIP archive, and diagnostic filenames. Completion cards
+use the live palette in interactive terminals and respect `NO_COLOR`. Their
+width is capped at 88 columns to keep tables compact. ASCII output encodings
+use plain borders. `--profile` prints
+the six slowest stages with two decimal places and saves the complete cumulative
+report to `profile.json` before archiving. Nested stages overlap, so their times
+are not additive. Timing bars scale to the slowest stage. Raw profiling JSON
+is no longer printed to the terminal.
+Prediction, setup, and check-only output is unaffected by these display options.
+
+Preview the display with `python scripts/preview_cli.py`. Use `--plain` for an
+80-column frame, `--wide` for a 112-column frame, or `--finished` for a synthetic
+completion summary. `--columns` and `--rows` select the static preview viewport.
+SVG text uses explicit terminal cell coordinates, including padding between
+columns. It does not depend on the viewer preserving runs of spaces.
+
+With color enabled, `--columns 112 --rows 30 --svg assets/cli_dashboard.svg`
+regenerates the README image. Use
+`--finished --columns 100 --svg assets/cli_completion.svg` to regenerate the
+completion preview at its full 88-column card width.
+Preview scores are synthetic and require no inference or predictor assets.
+
+Run display checks with `python -m unittest discover -s tests -v`.

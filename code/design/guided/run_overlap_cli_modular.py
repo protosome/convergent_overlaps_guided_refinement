@@ -4,25 +4,19 @@
 from __future__ import annotations
 
 import argparse
-import ast
-import builtins
 import importlib.util
 import json
 import math
 import os
-import re
 import shutil
 import ssl
 import subprocess
 import sys
 import tarfile
-import textwrap
 import time
 import traceback
 import urllib.request
-from collections import deque
-from dataclasses import asdict, dataclass, field
-from typing import Callable, TextIO
+from dataclasses import asdict
 from pathlib import Path
 
 import pandas as pd
@@ -30,19 +24,16 @@ from paths import ROOT_DIR
 from overlap_runtime.notebook_api import create_runtime
 from overlap_runtime.config import OverlapInferenceConfig
 from overlap_runtime.esm_escape import ESMEscapeConfig
+from overlap_runtime.terminal_display import (
+    DEFAULT_PLOT_METRICS, LiveDisplay, TuiState, completion_width, path_lines,
+    profile_lines, resolve_display_mode, run_completion, safe_output,
+)
 
 
 S4PRED_WEIGHTS_URL = (
     "https://bioinf.cs.ucl.ac.uk/downloads/s4pred/weights.tar.gz"
 )
 ALLOWED_PLOT_METRICS = ("Combined", "ESM_avg", "ESM1", "ESM2", "SS_avg", "Align1", "Align2", "Sub1", "Sub2")
-SUMMARY_RE = re.compile(r"Summary so far:\s*(\{.*\})")
-WINDOW_RE = re.compile(r"Entering window\s+(\d+)/(\d+)")
-ATTEMPT_RE = re.compile(r"=== Optimization attempt\s+(\d+)/(\d+)\s+===")
-ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
-WINDOW_AA = 10
-STRIDE_AA = 8
-MODEL_AA = 105
 
 
 def _parse_batch_size_arg(value: str):
@@ -330,9 +321,9 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--display-mode",
-        choices=["plain", "tui", "radar"],
-        default="plain",
-        help="Output mode: plain logs (default), live dashboard (tui), or dual-window radar view (radar).",
+        choices=["auto", "plain", "tui", "radar"],
+        default="auto",
+        help="Output mode: automatic terminal detection (default), plain logs, compact dashboard (tui), or radar. Live views require a supported interactive terminal.",
     )
     parser.add_argument(
         "--display-style",
@@ -343,10 +334,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--plot-metric",
         type=_parse_plot_metrics_arg,
-        default=["Combined"],
+        default=list(DEFAULT_PLOT_METRICS),
         help=(
             "Metric(s) to render as live trend plots in --display-mode tui/radar. "
-            "Use a comma-separated list, e.g. Combined,SS_avg,ESM_avg."
+            "Use a comma-separated list (default: Combined,SS_avg,ESM_avg)."
         ),
     )
     return parser.parse_args()
@@ -363,436 +354,6 @@ def _parse_plot_metrics_arg(value: str) -> list[str]:
         )
     # de-duplicate while preserving order
     return list(dict.fromkeys(parts))
-
-
-@dataclass
-class TuiState:
-    overlap_length: int
-    row_display_num: int
-    plot_metrics: list[str]
-    display_mode: str = "tui"
-    display_style: str = "boxed"
-    attempt: int = 0
-    total_attempts: int = 0
-    window: int = 0
-    total_windows: int = 0
-    summaries: list[dict] = field(default_factory=list)
-    window_attempt_marks: dict[int, int] = field(default_factory=dict)
-    recent_events: deque[str] = field(default_factory=lambda: deque(maxlen=8))
-    ss_progress: str = ""
-    run_start_ts: float = field(default_factory=time.time)
-    last_summary_ts: float = field(default_factory=time.time)
-    windows_done: int = 0
-    prev_metrics: dict[str, float] = field(default_factory=dict)
-    best_metrics: dict[str, float] = field(default_factory=dict)
-    best_window: int = 0
-    final_attempt_summary: str = ""
-
-    def _color(self, text: str, code: str) -> str:
-        if os.environ.get("NO_COLOR"):
-            return text
-        return f"\x1b[{code}m{text}\x1b[0m"
-
-    def _trend(self, metric: str, width: int = 48) -> tuple[str, float, float, int]:
-        values = [float(s.get(metric, 0.0)) for s in self.summaries if metric in s]
-        if not values:
-            return "(no data yet)", 0.0, 0.0, 0
-        if len(values) > width:
-            values = values[-width:]
-        lo = min(values)
-        hi = max(values)
-        bins = "▁▂▃▄▅▆▇█"
-        if hi - lo < 1e-12:
-            return bins[-1] * len(values), lo, hi, len(values)
-        out: list[str] = []
-        span = hi - lo
-        for v in values:
-            idx = int((v - lo) / span * (len(bins) - 1))
-            out.append(bins[idx])
-        return "".join(out), lo, hi, len(values)
-
-    def _latest_metrics(self) -> dict[str, float]:
-        if not self.summaries:
-            return {}
-        latest = self.summaries[-1]
-        keys = ("Combined", "SS_score1", "SS_score2", "SS_avg", "ESM1", "ESM2", "ESM_avg", "Align1", "Align2")
-        return {k: float(latest[k]) for k in keys if k in latest}
-
-    def _metric_color(self, metric: str) -> str:
-        if self.attempt <= 1:
-            base = {
-                "Combined": "1;92",
-                "SS_avg": "1;93",
-                "ESM_avg": "1;94",
-                "Align1": "1;90",
-                "Align2": "1;90",
-                "Sub1": "1;96",
-                "Sub2": "1;96",
-            }
-        else:
-            base = {
-                "Combined": "1;91",
-                "SS_avg": "1;33",
-                "ESM_avg": "1;95",
-                "Align1": "1;37",
-                "Align2": "1;37",
-                "Sub1": "1;36",
-                "Sub2": "1;36",
-            }
-        return base.get(metric, "1;92")
-
-    def _pass_color(self) -> str:
-        return "1;96" if self.attempt <= 1 else "1;33"
-
-    def _panel(self, title: str, lines: list[str], *, width: int = 84, height: int = 6) -> list[str]:
-        if self.display_style != "boxed":
-            return [title] + lines
-        inner = max(10, width - 2)
-        top = f"┌{self._fit(title, inner, fill='─')}┐"
-        body_lines: list[str] = []
-        for ln in lines:
-            body_lines.extend(self._wrap_line(ln, inner))
-        body_lines = body_lines[:height]
-        while len(body_lines) < height:
-            body_lines.append("")
-        body = [f"│{self._fit(line, inner)}│" for line in body_lines]
-        bot = f"└{'─' * inner}┘"
-        return [top, *body, bot]
-
-    def _fit(self, text: str, width: int, fill: str = " ") -> str:
-        raw = str(text)
-        visible = ANSI_RE.sub("", raw)
-        if len(visible) > width:
-            # Avoid breaking ANSI sequences by truncating plain-text fallback only.
-            return visible[:max(0, width - 1)] + "…"
-        return raw + (fill * (width - len(visible)))
-
-    def _wrap_line(self, text: str, width: int) -> list[str]:
-        raw = str(text)
-        vis = ANSI_RE.sub("", raw)
-        if len(vis) <= width:
-            return [raw]
-        # For colored lines, wrap plain fallback to avoid broken ANSI sequences.
-        if vis != raw:
-            wrapped = textwrap.wrap(vis, width=width, break_long_words=False, break_on_hyphens=False)
-            return wrapped if wrapped else [vis]
-        wrapped = textwrap.wrap(raw, width=width, break_long_words=False, break_on_hyphens=False)
-        return wrapped if wrapped else [raw]
-
-    def _fmt_delta(self, key: str, cur: float) -> str:
-        if key not in self.prev_metrics:
-            return "n/a"
-        d = cur - self.prev_metrics[key]
-        return f"{d:+.3f}"
-
-    def _update_best(self, metrics: dict[str, float]) -> None:
-        if not metrics:
-            return
-        cur = metrics.get("Combined", float("-inf"))
-        best = self.best_metrics.get("Combined", float("-inf"))
-        if cur > best:
-            self.best_metrics = dict(metrics)
-            self.best_window = self.window
-
-    def _throughput_eta(self) -> tuple[float, float]:
-        elapsed = max(1e-6, time.time() - self.run_start_ts)
-        rate = self.windows_done / elapsed if self.windows_done > 0 else 0.0
-        remaining = max(0, self.total_windows - self.window) if self.total_windows else 0
-        eta = (remaining / rate) if rate > 0 else 0.0
-        return rate, eta
-
-    def _format_seconds(self, v: float) -> str:
-        s = int(max(0, round(v)))
-        m, s = divmod(s, 60)
-        h, m = divmod(m, 60)
-        if h:
-            return f"{h:02d}:{m:02d}:{s:02d}"
-        return f"{m:02d}:{s:02d}"
-
-    def _status_lines(self) -> list[str]:
-        rate, eta = self._throughput_eta()
-        initial_note = ""
-        if self.attempt <= 1 and self.window <= 1:
-            initial_note = (
-                "Note: first window in pass 1 may be slower due to initial inference warm-up; "
-                "later windows/passes are usually faster."
-            )
-        return [
-            f"{self._color('Length', '1;36')}={self.overlap_length}  {self._color('Row', '1;36')}={self.row_display_num}",
-            f"{self._color('Attempt', self._pass_color())}={self.attempt}/{self.total_attempts or '?'}  {self._color('Window', '1;36')}={self.window}/{self.total_windows or '?'}",
-            f"{self._color('Elapsed', '1;36')}={self._format_seconds(time.time() - self.run_start_ts)}  {self._color('Win/s', '1;36')}={rate:.2f}  {self._color('ETA', '1;36')}={self._format_seconds(eta)}",
-            self._color(initial_note, "1;33") if initial_note else "",
-        ]
-
-    def _metrics_lines(self, metrics: dict[str, float]) -> list[str]:
-        if not metrics:
-            return ["waiting for first summary"]
-        return [
-            (
-                f"{self._color('Combined', self._metric_color('Combined'))}={metrics.get('Combined', float('nan')):.3f} ({self._fmt_delta('Combined', metrics.get('Combined', 0.0))})  "
-                f"{self._color('SS1', '1;93')}={metrics.get('SS_score1', float('nan')):.2f}  "
-                f"{self._color('SS2', '1;93')}={metrics.get('SS_score2', float('nan')):.2f}  "
-                f"{self._color('SS_avg', self._metric_color('SS_avg'))}={metrics.get('SS_avg', float('nan')):.2f} ({self._fmt_delta('SS_avg', metrics.get('SS_avg', 0.0))})"
-            ),
-            (
-                f"{self._color('ESM1', '1;94')}={metrics.get('ESM1', float('nan')):.2f}  "
-                f"{self._color('ESM2', '1;94')}={metrics.get('ESM2', float('nan')):.2f}  "
-                f"{self._color('ESM_avg', self._metric_color('ESM_avg'))}={metrics.get('ESM_avg', float('nan')):.2f} ({self._fmt_delta('ESM_avg', metrics.get('ESM_avg', 0.0))})  "
-                f"{self._color('Align1', self._metric_color('Align1'))}={metrics.get('Align1', float('nan')):.2f}  {self._color('Align2', self._metric_color('Align2'))}={metrics.get('Align2', float('nan')):.2f}"
-            ),
-            (
-                self._color("Best so far:", "1;95") + " "
-                + (
-                    f"W{self.best_window} Combined={self.best_metrics.get('Combined', float('nan')):.3f} "
-                    f"SS_avg={self.best_metrics.get('SS_avg', float('nan')):.2f} "
-                    f"ESM_avg={self.best_metrics.get('ESM_avg', float('nan')):.2f}"
-                    if self.best_metrics else "n/a"
-                )
-            ),
-        ]
-
-    def _window_bounds(self, window_1based: int) -> tuple[int, int]:
-        start = max(0, (window_1based - 1) * STRIDE_AA)
-        end = min(start + WINDOW_AA, MODEL_AA)
-        return start, end
-
-    def _build_track(self, *, reverse: bool, width: int = 56) -> str:
-        chars = ["."] * width
-        for w in sorted(self.window_attempt_marks):
-            s, e = self._window_bounds(w)
-            i0 = int((s / MODEL_AA) * width)
-            i1 = max(i0 + 1, int((e / MODEL_AA) * width))
-            mark_attempt = self.window_attempt_marks.get(w, 1)
-            mark_char = "@" if mark_attempt <= 1 else "#"
-            for i in range(max(0, i0), min(width, i1)):
-                chars[i] = mark_char
-
-        if self.window > 0:
-            s, e = self._window_bounds(self.window)
-            i0 = int((s / MODEL_AA) * width)
-            i1 = max(i0 + 1, int((e / MODEL_AA) * width))
-            active_char = "<" if reverse else ">"
-            for i in range(max(0, i0), min(width, i1)):
-                chars[i] = active_char
-
-        if reverse:
-            chars.reverse()
-        return "".join(chars)
-
-    def _radar_lines(self) -> list[str]:
-        if self.window > 0:
-            s, e = self._window_bounds(self.window)
-            aa_label = f"{s}-{e}"
-        else:
-            aa_label = "n/a"
-        fwd = self._build_track(reverse=False)
-        rev = self._build_track(reverse=True)
-        return [
-            f"{self._color('Active AA range', '1;36')}: {aa_label}",
-            f"{self._color('Forward  0->104', '1;92')}: {self._color(fwd, '1;92')}",
-            f"{self._color('Reverse  104->0', '1;94')}: {self._color(rev, '1;94')}",
-            self._color("Legend: . initial  @ attempt1  # attempt2+  > active forward  < active reverse", "1;90"),
-        ]
-
-    def render(self, out: Callable[[str], None]) -> None:
-        metrics = self._latest_metrics()
-        self._update_best(metrics)
-        title = self._color("Convergent Overlap Live View", self._pass_color())
-        status_panel = self._panel(" Status ", self._status_lines(), height=5)
-        metrics_panel = self._panel(" Metrics ", self._metrics_lines(metrics), height=4)
-        radar_panel = self._panel(" Window Radar ", self._radar_lines(), height=4)
-        trend_lines = []
-        for metric in self.plot_metrics:
-            trend, lo, hi, n_metric = self._trend(metric)
-            c = self._metric_color(metric)
-            trend_lines.append(f"{self._color(metric + ':', c)} {self._color(trend, c)}")
-            trend_lines.append(f"  x=window (latest {n_metric})   y~[{lo:.3f}, {hi:.3f}]")
-        trends_panel = self._panel(" Trends ", trend_lines or ["(no trend data)"], height=8)
-        summary_panel = self._panel(
-            " Attempt Summary ",
-            [self.final_attempt_summary or "(awaiting attempt-final metrics)"],
-            height=2,
-        )
-        ev_lines = list(self.recent_events) if self.recent_events else ["waiting for optimizer output..."]
-        if self.ss_progress:
-            ev_lines = [f"SS: {self.ss_progress}", *ev_lines]
-        events_panel = self._panel(" Recent Events ", [f"- {e}" for e in ev_lines], height=8)
-
-        lines = ["\x1b[2J\x1b[H", title]
-        lines.extend(status_panel)
-        if self.display_mode == "radar":
-            lines.extend(radar_panel)
-        lines.extend(metrics_panel)
-        lines.extend(trends_panel)
-        lines.extend(summary_panel)
-        lines.extend(events_panel)
-        out("\n".join(lines) + "\n")
-
-    def handle_line(self, line: str, out: Callable[[str], None]) -> None:
-        text = line.strip()
-        if not text:
-            return
-
-        if text.startswith(("[ESM STALL]", "[ESM ESCAPE]")):
-            self.recent_events.append(text)
-            self.render(out)
-            return
-
-        attempt_match = ATTEMPT_RE.search(text)
-        if attempt_match:
-            self.attempt = int(attempt_match.group(1))
-            self.total_attempts = int(attempt_match.group(2))
-            self.recent_events.append(f"Optimization attempt {self.attempt}/{self.total_attempts}")
-            self.render(out)
-            return
-
-        window_match = WINDOW_RE.search(text)
-        if window_match:
-            self.window = int(window_match.group(1))
-            self.total_windows = int(window_match.group(2))
-            self.recent_events.append(f"Entering window {self.window}/{self.total_windows}")
-            self.render(out)
-            return
-
-        summary_match = SUMMARY_RE.search(text)
-        if summary_match:
-            try:
-                summary = ast.literal_eval(summary_match.group(1))
-                if isinstance(summary, dict):
-                    previous_metrics = self._latest_metrics()
-                    self.prev_metrics = previous_metrics
-                    self.summaries.append(summary)
-                    self.windows_done += 1
-                    try:
-                        window_1based = int(summary.get("window", -1)) + 1
-                        if window_1based > 0:
-                            prev = self.window_attempt_marks.get(window_1based, 0)
-                            cur = self.attempt if self.attempt > 0 else 1
-                            self.window_attempt_marks[window_1based] = max(prev, cur)
-                    except Exception:
-                        pass
-                    evt_metrics = []
-                    for m in self.plot_metrics[:3]:
-                        if m in summary:
-                            evt_metrics.append(f"{m}={summary[m]}")
-                    evt_tail = ", ".join(evt_metrics) if evt_metrics else "metrics updated"
-                    self.recent_events.append(
-                        f"Window {summary.get('window', '?')} {evt_tail}"
-                    )
-                    self.render(out)
-                    return
-            except Exception:
-                pass
-
-        if "Final metrics this attempt" in text or "Secondary structure below" in text:
-            if "Final metrics this attempt" in text:
-                self.final_attempt_summary = text
-            self.recent_events.append(text)
-            self.render(out)
-            return
-        if "Inference attempt failed" in text or "All retries failed" in text:
-            self.recent_events.append(text)
-            self.render(out)
-            return
-
-    def handle_stderr_line(self, line: str, out: Callable[[str], None]) -> None:
-        text = line.replace("\r", "").strip()
-        if not text:
-            return
-        if "Predicting SS:" in text:
-            self.ss_progress = text
-            self.render(out)
-            return
-        # keep unexpected stderr events visible in recent events panel
-        self.recent_events.append(text)
-        self.render(out)
-
-    def final_summary_box(self, out_path: str | None) -> str:
-        metrics = self._latest_metrics()
-        lines = [
-            f"Length={self.overlap_length} Row={self.row_display_num} Attempts={self.total_attempts or self.attempt}",
-            (
-                f"Final: Combined={metrics.get('Combined', float('nan')):.3f} "
-                f"SS1={metrics.get('SS_score1', float('nan')):.2f} "
-                f"SS2={metrics.get('SS_score2', float('nan')):.2f} "
-                f"SS_avg={metrics.get('SS_avg', float('nan')):.2f} "
-                f"ESM_avg={metrics.get('ESM_avg', float('nan')):.2f}"
-                if metrics else "Final: n/a"
-            ),
-            (
-                f"Best: W{self.best_window} Combined={self.best_metrics.get('Combined', float('nan')):.3f} "
-                f"SS_avg={self.best_metrics.get('SS_avg', float('nan')):.2f}"
-                if self.best_metrics else "Best: n/a"
-            ),
-            f"Output: {out_path or '(none)'}",
-        ]
-        return "\n".join(self._panel(" Row Summary ", lines, height=4))
-
-
-class _TuiStderrProxy(TextIO):
-    def __init__(self, sink: Callable[[str], None], passthrough: TextIO) -> None:
-        self._sink = sink
-        self._passthrough = passthrough
-        self._buf = ""
-
-    def write(self, s: str) -> int:
-        if not s:
-            return 0
-        self._buf += s
-        while "\n" in self._buf:
-            line, self._buf = self._buf.split("\n", 1)
-            self._handle_line(line)
-        return len(s)
-
-    def flush(self) -> None:
-        if self._buf:
-            self._handle_line(self._buf)
-            self._buf = ""
-        self._passthrough.flush()
-
-    def _handle_line(self, line: str) -> None:
-        text = line.replace("\r", "").strip()
-        if not text:
-            return
-        if "Predicting SS:" in text:
-            self._sink(text)
-            return
-        self._passthrough.write(line + "\n")
-
-    def isatty(self) -> bool:
-        return self._passthrough.isatty()
-
-
-def _run_with_print_intercept(
-    fn: Callable[[], str | None],
-    on_line: Callable[[str], None],
-    stderr_on_line: Callable[[str], None] | None = None,
-) -> str | None:
-    orig_print = builtins.print
-    orig_stderr = sys.stderr
-
-    def intercepted_print(*args, **kwargs):
-        sep = kwargs.get("sep", " ")
-        end = kwargs.get("end", "\n")
-        text = sep.join(str(a) for a in args)
-        for part in text.splitlines():
-            on_line(part)
-        if end != "\n":
-            on_line(text + end)
-
-    builtins.print = intercepted_print
-    if stderr_on_line is not None:
-        sys.stderr = _TuiStderrProxy(stderr_on_line, orig_stderr)
-    try:
-        return fn()
-    finally:
-        builtins.print = orig_print
-        if stderr_on_line is not None:
-            try:
-                sys.stderr.flush()
-            except Exception:
-                pass
-            sys.stderr = orig_stderr
 
 
 def _parse_overlap_lengths(overlap_length_selected: str) -> list[int]:
@@ -1032,15 +593,15 @@ def _validate_s4pred_runtime(runtime: dict, root_dir: Path) -> None:
 def _print_model_checkpoint(runtime: dict, length: int) -> None:
     model_data = runtime.get("model_data")
     if model_data is None:
-        print("[CHKPT] model_data not available in runtime.", file=sys.__stderr__)
+        print("[CHKPT] model_data not available in runtime.", file=sys.stderr)
         return
     if "overlap_length" not in model_data.columns or "model_pth_location" not in model_data.columns:
-        print("[CHKPT] model_data missing expected columns.", file=sys.__stderr__)
+        print("[CHKPT] model_data missing expected columns.", file=sys.stderr)
         return
 
     rows = model_data.loc[model_data["overlap_length"] == int(length), ["overlap_length", "model_pth_location"]]
     if rows.empty:
-        print(f"[CHKPT] No model_data row for overlap_length={length}.", file=sys.__stderr__)
+        print(f"[CHKPT] No model_data row for overlap_length={length}.", file=sys.stderr)
         return
     path_str = str(rows.iloc[0]["model_pth_location"])
     p = Path(path_str)
@@ -1048,14 +609,14 @@ def _print_model_checkpoint(runtime: dict, length: int) -> None:
     size = p.stat().st_size if exists else -1
     print(
         f"[CHKPT] overlap_length={length} model_path={path_str} exists={exists} size={size}",
-        file=sys.__stderr__,
+        file=sys.stderr,
     )
 
 
 def _enable_debug_checkpoints(runtime: dict) -> None:
     torch_mod = runtime.get("torch")
     if torch_mod is None:
-        print("[CHKPT] torch module missing in runtime; cannot hook torch.load", file=sys.__stderr__)
+        print("[CHKPT] torch module missing in runtime; cannot hook torch.load", file=sys.stderr)
         return
 
     orig_torch_load = torch_mod.load
@@ -1067,7 +628,7 @@ def _enable_debug_checkpoints(runtime: dict) -> None:
         size = p.stat().st_size if exists else -1
         print(
             f"[CHKPT] torch.load path={p} exists={exists} size={size} kwargs={list(kwargs.keys())}",
-            file=sys.__stderr__,
+            file=sys.stderr,
         )
         return orig_torch_load(*args, **kwargs)
 
@@ -1080,21 +641,21 @@ def _enable_debug_checkpoints(runtime: dict) -> None:
             model_nums = args[0] if args else kwargs.get("model_numbers")
             print(
                 f"[CHKPT] run_inference_for_models start model_numbers={model_nums}",
-                file=sys.__stderr__,
+                file=sys.stderr,
             )
             try:
                 out = orig_run(*args, **kwargs)
                 shape = getattr(out, "shape", None)
-                print(f"[CHKPT] run_inference_for_models success shape={shape}", file=sys.__stderr__)
+                print(f"[CHKPT] run_inference_for_models success shape={shape}", file=sys.stderr)
                 return out
             except Exception as exc:
-                print(f"[CHKPT] run_inference_for_models EXCEPTION: {exc}", file=sys.__stderr__)
-                traceback.print_exc(file=sys.__stderr__)
+                print(f"[CHKPT] run_inference_for_models EXCEPTION: {exc}", file=sys.stderr)
+                traceback.print_exc(file=sys.stderr)
                 raise
 
         runtime["run_inference_for_models"] = _debug_run_inference_for_models
 
-    print("[CHKPT] Debug checkpoints enabled.", file=sys.__stderr__)
+    print("[CHKPT] Debug checkpoints enabled.", file=sys.stderr)
 
 
 def _configure_and_validate_esm(runtime: dict, args: argparse.Namespace) -> None:
@@ -1273,7 +834,7 @@ def _run_prediction_cli(args, root_dir, working_dir, excel_path, inference_optio
     if args.profile:
         report = runtime["profile_report"]()
         (output_dir / "profile.json").write_text(json.dumps(report, indent=2) + "\n")
-        print("[PROFILE] " + json.dumps(report, sort_keys=True))
+        print(safe_output("\n".join(profile_lines(report) + path_lines("Full profile", output_dir / "profile.json", completion_width()))))
     if args.archive:
         print("[PREDICT] Archive:", shutil.make_archive(str(output_dir), "zip", root_dir=output_dir))
     return 1 if errors else 0
@@ -1281,6 +842,7 @@ def _run_prediction_cli(args, root_dir, working_dir, excel_path, inference_optio
 
 def main() -> int:
     args = parse_args()
+    run_started = time.monotonic()
 
     root_dir = ROOT_DIR.resolve()
     working_dir = (root_dir / args.working_dir).resolve()
@@ -1313,6 +875,10 @@ def main() -> int:
             raise ValueError("Run --setup separately from --predict-only.")
         return _run_prediction_cli(args, root_dir, working_dir, excel_path, inference_options)
 
+    checklist = (not (args.setup or args.setup_only or args.check_only or args.debug_checkpoints)
+                 and resolve_display_mode(args.display_mode) != "plain")
+    if checklist:
+        print("GUIDED REFINEMENT    Checking dependencies and files...", flush=True)
     missing_required, missing_optional = _check_dependencies()
     missing_weights = _missing_weight_files(root_dir)
 
@@ -1368,12 +934,16 @@ def main() -> int:
         return 0
 
     model_numbers = _parse_overlap_lengths(args.overlap_length_selected)
-    print(f"[INFO] model_numbers -> {model_numbers}")
+    if checklist:
+        print(safe_output("  ✓ Required files ready    Loading runtime..."), flush=True)
+    else:
+        print(f"[INFO] model_numbers -> {model_numbers}")
     if args.notebook_path:
         print(
             "[WARN] --notebook-path is accepted for compatibility but ignored in modular CLI."
         )
-    print("[INFO] Loading modular runtime from overlap_runtime.notebook_api")
+    if not checklist:
+        print("[INFO] Loading modular runtime from overlap_runtime.notebook_api")
 
     os.makedirs(working_dir, exist_ok=True)
 
@@ -1402,6 +972,8 @@ def main() -> int:
         )
 
     _remap_model_paths(runtime, root_dir)
+    if checklist:
+        print(safe_output("  ✓ Runtime ready           Checking predictors..."), flush=True)
     _validate_s4pred_runtime(runtime, root_dir)
     _configure_and_validate_esm(runtime, args)
     if args.debug_checkpoints:
@@ -1414,15 +986,17 @@ def main() -> int:
     runtime["PROFILE_ENABLED"] = bool(args.profile)
     if args.profile:
         runtime["reset_profile_stats"]()
-    print(f"[INFO] RESET_CACHES_PER_ROW -> {runtime['RESET_CACHES_PER_ROW']}")
-    print(f"[INFO] OVERLAP_BATCH_SIZE -> {runtime['OVERLAP_BATCH_SIZE']}")
-    print(f"[INFO] CANDIDATE_ENGINE -> {runtime['CANDIDATE_ENGINE']}")
-    print(f"[INFO] RUN_SEED -> {runtime['RUN_SEED']}")
-    print(f"[INFO] REPAIR_INTERNAL_STOPS -> {runtime['REPAIR_INTERNAL_STOPS']}")
-    if args.overlap_checkpoint or args.overlap_shared_checkpoint:
-        print(f"[INFO] Checkpoint overrides -> {runtime['_runtime_state'].model_checkpoints}")
-
-    print("[INFO] Loading pairs table...")
+    if checklist:
+        print(safe_output("  ✓ Predictor checks done   Reading input..."), flush=True)
+    else:
+        print(f"[INFO] RESET_CACHES_PER_ROW -> {runtime['RESET_CACHES_PER_ROW']}")
+        print(f"[INFO] OVERLAP_BATCH_SIZE -> {runtime['OVERLAP_BATCH_SIZE']}")
+        print(f"[INFO] CANDIDATE_ENGINE -> {runtime['CANDIDATE_ENGINE']}")
+        print(f"[INFO] RUN_SEED -> {runtime['RUN_SEED']}")
+        print(f"[INFO] REPAIR_INTERNAL_STOPS -> {runtime['REPAIR_INTERNAL_STOPS']}")
+        if args.overlap_checkpoint or args.overlap_shared_checkpoint:
+            print(f"[INFO] Checkpoint overrides -> {runtime['_runtime_state'].model_checkpoints}")
+        print("[INFO] Loading pairs table...")
     pairs_df = runtime["load_pairs_table"](str(excel_path))
     pairs_df = _sanitize_pairs_df(pairs_df)
 
@@ -1435,7 +1009,10 @@ def main() -> int:
         )
     start_idx = s_row - 1
     df_slice = pairs_df.iloc[start_idx:e_row] if e_row is not None else pairs_df.iloc[start_idx:]
-    print(f"[INFO] Will process {len(df_slice)} rows (rows {s_row} to {'end' if e_row is None else e_row}).")
+    if checklist:
+        print(safe_output(f"  ✓ Input ready             Rows {len(df_slice)} · Lengths {len(model_numbers)}"))
+    else:
+        print(f"[INFO] Will process {len(df_slice)} rows (rows {s_row} to {'end' if e_row is None else e_row}).")
 
     override_weights = {
         "ss": float(args.ss_w),
@@ -1445,7 +1022,8 @@ def main() -> int:
     }
     if args.normalize_override_weights:
         override_weights = _normalize_weights(override_weights)
-    print("[INFO] Override weights (normalized if requested):", override_weights)
+    if not checklist:
+        print("[INFO] Override weights (normalized if requested):", override_weights)
 
     timestamp = time.strftime("%Y%m%d_%H%M%S")
     overall_base = working_dir / f"convergent_overlap_run_{timestamp}"
@@ -1468,9 +1046,10 @@ def main() -> int:
 
     all_out_files: list[str] = []
 
-    for length in model_numbers:
-        print("\n" + "#" * 80)
-        print(f"[INFO] Starting processing for overlap_length = {length}")
+    for length_index, length in enumerate(model_numbers):
+        if not checklist:
+            print("\n" + "#" * 80)
+            print(f"[INFO] Starting processing for overlap_length = {length}")
         length_dir = overall_base / f"len_{length}"
         os.makedirs(length_dir, exist_ok=True)
 
@@ -1479,14 +1058,18 @@ def main() -> int:
         runtime["CURRENT_OUTPUT_DIR"] = str(length_dir)
         runtime["working_directory"] = str(length_dir)
         runtime["working_dir"] = str(length_dir)
-        print(f"[INFO] Active model_numbers for this length: {runtime['model_numbers']}")
+        if not checklist:
+            print(f"[INFO] Active model_numbers for this length: {runtime['model_numbers']}")
         if args.debug_checkpoints:
             _print_model_checkpoint(runtime, int(length))
 
-        for i, row in df_slice.iterrows():
+        for row_index, (i, row) in enumerate(df_slice.iterrows(), start=1):
             row_display_num = i + 1
-            print("\n" + "-" * 60)
-            print(f"[ROW] length={length} | Processing row {row_display_num} (index {i}) ...")
+            if checklist:
+                print(safe_output(f"\nPreparing row {row_display_num} · {length} nt..."), flush=True)
+            else:
+                print("\n" + "-" * 60)
+                print(f"[ROW] length={length} | Processing row {row_display_num} (index {i}) ...")
 
             seq1 = row.get("aa_seq_1")
             seq2 = row.get("aa_seq_2")
@@ -1505,7 +1088,8 @@ def main() -> int:
             if args.require_esm:
                 try:
                     _ensure_esm_for_row(runtime, seq1, seq2)
-                    print(f"[INFO] ESM row precheck passed for row {row_display_num}.")
+                    if not checklist:
+                        print(f"[INFO] ESM row precheck passed for row {row_display_num}.")
                 except Exception as e:
                     raise RuntimeError(
                         f"ESM is required but failed before optimization for row {row_display_num}: {e}"
@@ -1522,24 +1106,27 @@ def main() -> int:
                     total = sum(row_weights.values())
                     if total > 0:
                         row_weights = {k: v / total for k, v in row_weights.items()}
-                    joined = ", ".join([f"{k}={v:.3f}" for k, v in row_weights.items()])
-                    print(f"Row {row_display_num} weights: {joined}")
+                    if not checklist:
+                        joined = ", ".join([f"{k}={v:.3f}" for k, v in row_weights.items()])
+                        print(f"Row {row_display_num} weights: {joined}")
                 except Exception as exc:
                     print(f"[WARN] Row {row_display_num}: invalid weights, falling back to override. {exc}")
                     row_weights = override_weights
             else:
                 row_weights = override_weights
 
+            live_row = resolve_display_mode(args.display_mode) != "plain"
             try:
-                if args.display_mode in ("tui", "radar"):
+                if live_row:
                     state = TuiState(
                         overlap_length=int(length),
                         row_display_num=int(row_display_num),
                         plot_metrics=args.plot_metric,
                         display_mode=args.display_mode,
                         display_style=args.display_style,
+                        batch_position=length_index * len(df_slice) + row_index,
+                        batch_total=len(model_numbers) * len(df_slice),
                     )
-                    state.render(lambda s: sys.stdout.write(s) or sys.stdout.flush())
 
                     def run_optimize():
                         return runtime["optimize_pair_and_save"](
@@ -1562,18 +1149,9 @@ def main() -> int:
                             esm_escape_config=esm_escape_config,
                         )
 
-                    out_path = _run_with_print_intercept(
-                        run_optimize,
-                        lambda line: state.handle_line(
-                            line, lambda s: sys.stdout.write(s) or sys.stdout.flush()
-                        ),
-                        stderr_on_line=lambda line: state.handle_stderr_line(
-                            line, lambda s: sys.stdout.write(s) or sys.stdout.flush()
-                        ),
-                    )
-                    sys.stdout.write("\n")
-                    sys.stdout.flush()
-                    sys.stdout.write(state.final_summary_box(out_path) + "\n")
+                    with LiveDisplay(state):
+                        out_path = run_optimize()
+                    sys.stdout.write(safe_output(state.final_summary_box(out_path, relative_to=overall_base) + "\n"))
                     sys.stdout.flush()
                 else:
                     out_path = runtime["optimize_pair_and_save"](
@@ -1597,19 +1175,23 @@ def main() -> int:
                     )
                 if out_path:
                     all_out_files.append(out_path)
-                    print(f"[OK] Wrote: {out_path}")
+                    if not live_row:
+                        print(f"[OK] Wrote: {out_path}")
             except Exception:
                 print(f"[ERROR] Row {row_display_num}: exception during optimize_pair_and_save:")
                 traceback.print_exc()
 
-            if args.profile:
-                report = runtime["profile_report"]()
-                print("[PROFILE] " + json.dumps(report, sort_keys=True))
+    diagnostics = []
+    report = None
+    if args.profile:
+        report = runtime["profile_report"]()
+        (overall_base / "profile.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+        diagnostics.append("profile.json")
 
     if runtime["CONSTRAINED_DECODE_STATS"]:
         decode_path = overall_base / "constrained_decode_stats.json"
         decode_path.write_text(json.dumps(dict(runtime["CONSTRAINED_DECODE_STATS"]), indent=2) + "\n")
-        print(f"[INFO] Constrained decode stats -> {decode_path}")
+        diagnostics.append(decode_path.name)
 
     if args.repair_internal_stops:
         audit_path = overall_base / "stop_repair_audit.json"
@@ -1618,19 +1200,20 @@ def main() -> int:
             "last_candidates": list(runtime["STOP_REPAIR_AUDIT"]),
             "audit_capacity": runtime["STOP_REPAIR_AUDIT"].maxlen,
         }, indent=2) + "\n")
-        print(f"[INFO] Stop repair audit -> {audit_path}")
+        diagnostics.append(audit_path.name)
 
+    overall_archive = None
     if args.archive:
         try:
             archive_base = working_dir / f"convergent_overlap_outputs_{timestamp}"
             overall_archive = shutil.make_archive(str(archive_base), "zip", root_dir=str(overall_base))
-            print("\n[DONE] Created overall archive:", overall_archive)
         except Exception:
             print("\n[WARN] Failed to create overall archive:")
             traceback.print_exc()
 
-    print("\n[FINISHED] Run complete.")
-    print(f"[INFO] Individual output files generated: {len(all_out_files)}")
+    print(safe_output(run_completion(
+        overall_base, len(all_out_files), time.monotonic() - run_started,
+        archive=overall_archive, report=report, diagnostics=diagnostics)))
     return 0
 
 

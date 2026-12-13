@@ -3985,17 +3985,17 @@ def optimize_pair_and_save(seq1: str,
         """
 
         if not had_successful_prediction:
-            print("[INFO] Using INITIAL dropout/alignment thresholds (this may be slower than subsequent windows).", file=sys.__stdout__)
+            print("[INFO] Using INITIAL dropout/alignment thresholds (this may be slower than subsequent windows).")
             ff_drop = FEEDFORWARD_DROPOUT_INITIAL
             att_drop = ATTENTION_DROPOUT_INITIAL
             phase = "INITIAL"
         else:
-            print("[INFO] Prior window success detected; using SUBSEQUENT dropout/alignment thresholds for all remaining runs.", file=sys.__stdout__)
+            print("[INFO] Prior window success detected; using SUBSEQUENT dropout/alignment thresholds for all remaining runs.")
             ff_drop = FEEDFORWARD_DROPOUT_SUBSEQ
             att_drop = ATTENTION_DROPOUT_SUBSEQ
             phase = "SUBSEQUENT"
 
-            print(f"[Dropout State: {phase}] Feedforward={ff_drop}, Attention={att_drop}, Sub Matrix={SUB_MATRIX}", file=sys.__stdout__)
+            print(f"[Dropout State: {phase}] Feedforward={ff_drop}, Attention={att_drop}, Sub Matrix={SUB_MATRIX}")
 
 
         # Build combined fixed logits spec once per attempt (keeps same semantics)
