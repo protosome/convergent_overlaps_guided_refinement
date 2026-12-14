@@ -1,4 +1,4 @@
-![Convergent overlapping gene design header](assets/convergent_overlap_transformer.gif)
+![Convergent overlapping gene design header](assets/convergent_workflow.gif)
 
 # Convergent overlapping gene design
 
@@ -15,8 +15,8 @@ The search scores DNA candidates using sequence identity, substitution similarit
 predicted secondary-structure agreement, and ESM contact-map similarity. These scores
 are computational measures, not experimental validation of protein function.
 
-[Install](#install) · [Input format](#input-format) · [CLI commands](#cli-commands) ·
-[GPU search](#run-full-design-search-on-gpu) · [CLI options](#cli-options) · [Outputs](#outputs)
+[Install](#install) / [Input format](#input-format) / [CLI commands](#cli-commands) /
+[GPU search](#run-full-design-search-on-gpu) / [CLI options](#cli-options) / [Outputs](#outputs)
 
 ## Install
 

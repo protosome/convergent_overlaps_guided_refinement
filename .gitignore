@@ -9,6 +9,9 @@ results/training_smoke/
 manuscript/*.aux
 manuscript/*.log
 manuscript/*.out
+assets/render_workflow.py
+assets/make_overlap_animation.py
+assets/render_workflow_revised.py
 
 artifacts/
 
