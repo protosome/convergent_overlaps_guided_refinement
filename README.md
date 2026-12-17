@@ -14,6 +14,7 @@ requested identity is a lower-bound goal and may not be attainable for every pai
 The search scores DNA candidates using sequence identity, substitution similarity,
 predicted secondary-structure agreement, and ESM contact-map similarity. These scores
 are computational measures, not experimental validation of protein function.
+Read the [accompanying manuscript](https://www.preprints.org/manuscript/202612.1855).
 
 [Install](#install) / [Input format](#input-format) / [CLI commands](#cli-commands) /
 [GPU search](#run-full-design-search-on-gpu) / [CLI options](#cli-options) / [Outputs](#outputs)
@@ -488,14 +489,20 @@ ESM stall escape adds an audit file when enabled.
 | `examples/pairs.csv` | Small synthetic input-format example. |
 | `data/predictors/` | Bundled S4PRED/contact-regression weights and the ESM2 download cache. |
 
-The companion Zenodo package (DOI pending) contains the article's study data,
-original-model comparator, benchmark launchers, analyses, training code and notebook,
-logs, split manifests, and reproduction instructions. It also includes a copy of the
-guided runtime and checkpoint so the article archive can run independently. The
-synthetic training corpus is referenced in the manuscript and is not duplicated.
-Manuscript sources are maintained separately from both release packages.
+### Article and project references
 
-This work builds on the [original convergent overlap design tool](https://github.com/protosome/convergent_overlaps_aa_change).
-Please cite the accompanying manuscript. See [`LICENSE.txt`](LICENSE.txt) and
-[`docs/licenses_and_sources.md`](docs/licenses_and_sources.md) for project and
-third-party notices. GitHub URL and Zenodo DOI will be added when the deposits exist.
+- **Manuscript:** Please cite the
+  [accompanying manuscript](https://www.preprints.org/manuscript/202612.1855).
+  Manuscript sources are maintained separately from both release packages.
+- **Zenodo archive:** The [companion package](https://zenodo.org/records/25166397)
+  contains the article's study data, original-model comparator, benchmark launchers,
+  analyses, training code and notebook, logs, split manifests, and reproduction
+  instructions. It includes the guided runtime and checkpoint so the article archive
+  can run independently. The synthetic training corpus is referenced in the manuscript
+  and is not duplicated.
+- **Upstream tool:** This work builds on the
+  [original convergent overlap design tool](https://github.com/protosome/convergent_overlaps_aa_change).
+- **Licensing:** See [`LICENSE.txt`](LICENSE.txt) and
+  [`docs/licenses_and_sources.md`](docs/licenses_and_sources.md) for project and
+  third-party notices.
+- **Project repository:** The GitHub URL will be added when available.
